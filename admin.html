@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>El hueco · Moderación</title>
+<link rel="icon" href="img/favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400&family=Newsreader:opsz,wght@6..72,300;6..72,400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a110f;--ink:#e6e1d6;--soft:#9aa39c;--line:#22302b;--ember:#f0a24a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Newsreader",Georgia,serif}
+main{max-width:760px;margin:0 auto;padding:48px 20px 80px}
+h1{font:300 34px "Jost",sans-serif;margin:0 0 6px}
+.small{font-size:14px;color:var(--soft)}
+input[type=email]{width:100%;font:17px "Newsreader",serif;color:var(--ink);background:#0e1714;border:1px solid var(--line);border-radius:4px;padding:12px 14px;margin:10px 0}
+button{font:400 15px "Jost",sans-serif;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:40px;min-height:44px;padding:0 20px;cursor:pointer}
+button.main{background:var(--ember);border-color:var(--ember);color:#1a120a}
+button:disabled{opacity:.45}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:26px 0 8px}
+.tabs button[aria-pressed=true]{border-color:var(--ember);color:var(--ember)}
+.item{border-top:1px solid var(--line);padding:20px 0}
+.item p{white-space:pre-line;margin:0 0 10px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.status{color:var(--ember)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Visiones por leer</h1>
+  <p class="small">Nada aparece en la web hasta que lo publicas.</p>
+
+  <section id="login" hidden>
+    <p>Escribe tu correo y te llegará un enlace para entrar.</p>
+    <form id="lf"><input type="email" id="em" required autocomplete="email" placeholder="tu correo"><button class="main" type="submit">Enviarme el enlace</button></form>
+    <p class="status" id="ls" role="status"></p>
+  </section>
+
+  <section id="panel" hidden>
+    <div class="row"><span class="small" id="who"></span><button type="button" id="out">Salir</button></div>
+    <div class="tabs" role="group" aria-label="Filtrar">
+      <button type="button" data-e="pendiente" aria-pressed="true">Pendientes</button>
+      <button type="button" data-e="publicada" aria-pressed="false">Publicadas</button>
+      <button type="button" data-e="descartada" aria-pressed="false">Descartadas</button>
+    </div>
+    <div id="items"></div>
+  </section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+{
+const C=window.HUECO||{};
+const sb=window.supabase.createClient(C.url,C.key);
+const $=id=>document.getElementById(id);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const fmt=ts=>new Date(ts).toLocaleString('es-ES',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+let estado='pendiente';
+
+async function load(){
+  const box=$('items');box.textContent='Cargando…';
+  const {data,error}=await sb.from('visiones').select('*').eq('estado',estado).order('creado',{ascending:false}).limit(500);
+  box.textContent='';
+  if(error){box.append(el('p','status','No se han podido cargar. ¿Has entrado con el correo correcto?'));return}
+  if(!data.length){box.append(el('p','small','No hay nada aquí.'));return}
+  for(const v of data){
+    const w=el('article','item');
+    w.append(el('p',null,v.texto));
+    w.append(el('p','small',[(v.firma||'Anónimo'),fmt(v.creado)].join(' · ')));
+    const r=el('div','row');
+    const act=(lab,to,main)=>{const b=el('button',main?'main':null,lab);b.type='button';b.onclick=async()=>{b.disabled=true;const {error}=await sb.from('visiones').update({estado:to}).eq('id',v.id);if(error){b.disabled=false;b.textContent='Error, reintenta'}else w.remove()};r.append(b)};
+    if(estado!=='publicada')act('Publicar','publicada',true);
+    if(estado!=='descartada')act('Descartar','descartada');
+    if(estado!=='pendiente')act('Volver a pendientes','pendiente');
+    w.append(r);box.append(w);
+  }
+}
+
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  estado=b.dataset.e;load();
+});
+
+$('lf').addEventListener('submit',async e=>{
+  e.preventDefault();$('ls').textContent='Enviando…';
+  const {error}=await sb.auth.signInWithOtp({email:$('em').value.trim(),options:{shouldCreateUser:false,emailRedirectTo:location.origin+'/admin.html'}});
+  $('ls').textContent=error?'No se ha podido enviar el enlace.':'Revisa tu correo y abre el enlace en este mismo navegador.';
+});
+$('out').onclick=async()=>{await sb.auth.signOut();location.reload()};
+
+sb.auth.onAuthStateChange((_ev,session)=>{
+  $('login').hidden=!!session;$('panel').hidden=!session;
+  if(session){$('who').textContent=session.user.email;load()}
+});
+}
+</script>
+</body>
+</html>
